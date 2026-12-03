@@ -1,5 +1,4 @@
-from solarannotator.io import ImageSet, ThematicMap
-from datetime import datetime
+from solarannotator.io import ThematicMap
 import numpy as np
 
 
