@@ -12,6 +12,20 @@ from datetime import datetime, timedelta
 
 Image = namedtuple('Image', 'data header')
 
+
+def _spherical_screen(center):
+    """
+    Treat off-disk coordinates as lying on a spherical screen centered on `center` while reprojecting.
+    sunpy 6.0 replaced Helioprojective.assume_spherical_screen with SphericalScreen and later removed the old name.
+    """
+    try:
+        from sunpy.coordinates import SphericalScreen
+    except ImportError:  # sunpy < 6.0
+        from sunpy.coordinates import Helioprojective
+        return Helioprojective.assume_spherical_screen(center, only_off_disk=True)
+    return SphericalScreen(center, only_off_disk=True)
+
+
 # GOES-19 replaced GOES-16 as the operational GOES-East satellite on 2025-04-07.
 GOES_EAST_SWITCH_DATE = datetime(2025, 4, 7)
 
@@ -69,8 +83,6 @@ class ImageSet:
     @staticmethod
     def _load_gong_image(date, suvi_195_image):
         import astropy.units as u
-        import sunpy.map
-        from sunpy.coordinates import Helioprojective
         from sunpy.net import Fido, attrs as a
 
         # Find an image and download it
@@ -84,6 +96,20 @@ class ImageSet:
             gong_data = hdul[1].data
             gong_head = hdul[1].header
 
+        return ImageSet._reproject_gong_image(gong_data, gong_head, suvi_195_image)
+
+    @staticmethod
+    def _reproject_gong_image(gong_data, gong_head, suvi_195_image):
+        """
+        Reproject a GONG H-alpha image onto the SUVI 195 image's pixel grid
+        :param gong_data: GONG H-alpha image data
+        :param gong_head: GONG H-alpha FITS header
+        :param suvi_195_image: SUVI 195 Image whose header defines the output grid
+        :return: Image of the reprojected GONG data
+        """
+        import sunpy.map
+
+        gong_head = gong_head.copy()
         # update the header to actually load in a SunPy map
         gong_head['CTYPE1'] = "HPLN-TAN"
         gong_head['CTYPE2'] = "HPLT-TAN"
@@ -96,10 +122,9 @@ class ImageSet:
         # Load as a map
         gong_map = sunpy.map.Map(gong_data, gong_head)
         suvi_map = sunpy.map.Map(suvi_195_image.data, suvi_195_image.header)
-        suvi_head = suvi_195_image.header
 
-        with Helioprojective.assume_spherical_screen(suvi_map.observer_coordinate, only_off_disk=True):
-            out = gong_map.reproject_to(suvi_head)
+        with _spherical_screen(suvi_map.observer_coordinate):
+            out = gong_map.reproject_to(suvi_195_image.header)
 
         return Image(out.data, dict(out.meta))
 

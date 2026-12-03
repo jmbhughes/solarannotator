@@ -98,3 +98,29 @@ def test_retrieve_survives_missing_gong(monkeypatch, fake_image_set):
     with pytest.warns(UserWarning, match="GONG"):
         result = ImageSet.retrieve(datetime(2023, 6, 1))
     assert not result['gong'].data.any()
+
+
+def test_reproject_gong_image_onto_suvi_grid():
+    """Exercises the sunpy reprojection with synthetic headers, since GONG downloads need the network"""
+    from astropy.io import fits
+
+    from solarannotator.io import Image
+
+    obs = {"DATE-OBS": "2023-06-01T12:00:00", "DSUN_OBS": 1.514e11, "HGLN_OBS": 0.0, "HGLT_OBS": 0.0}
+    suvi_header = fits.Header({"NAXIS": 2, "NAXIS1": 128, "NAXIS2": 128,
+                               "CTYPE1": "HPLN-TAN", "CTYPE2": "HPLT-TAN", "CUNIT1": "arcsec", "CUNIT2": "arcsec",
+                               "CDELT1": 40.0, "CDELT2": 40.0, "CRPIX1": 64.5, "CRPIX2": 64.5,
+                               "CRVAL1": 0.0, "CRVAL2": 0.0, **obs})
+    suvi = Image(np.ones((128, 128), dtype=np.float32), suvi_header)
+
+    yy, xx = np.mgrid[:2048, :2048]
+    gong_data = (np.hypot(xx - 1023.5, yy - 1023.5) < 880).astype(np.float32) * 1000
+    gong_header = fits.Header({"NAXIS": 2, "NAXIS1": 2048, "NAXIS2": 2048, "CRPIX1": 1024.5, "CRPIX2": 1024.5,
+                               "CRVAL1": 0.0, "CRVAL2": 0.0, **obs})
+
+    result = ImageSet._reproject_gong_image(gong_data, gong_header, suvi)
+    assert result.data.shape == (128, 128)
+    assert result.data[64, 64] == pytest.approx(1000)  # disk center is on the Sun
+    # 1000 arcsec from center is off the solar disk but inside GONG's field of view, so the spherical screen
+    # should keep it defined instead of NaN
+    assert not np.isnan(result.data[64, 64 + 25])

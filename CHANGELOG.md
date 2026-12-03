@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 * Crash in solar radius detection with NumPy 2, which broke "New" with a template and File > Open. The edge
   detection now uses the radius with the largest drop instead of always the second radius.
 * Crash when right-clicking the thematic map to draw a boundary with newer Matplotlib.
+* GONG images failed to load with sunpy 7 and later, which removed `Helioprojective.assume_spherical_screen`.
+  Now uses `SphericalScreen`, falling back to the old API on sunpy older than 6.0.
 * File > Open replaced the saved annotations with a blank template.
 * Network errors while downloading crashed the app instead of showing an error.
 * Three-color preview clipped all channels with each channel's limits and used the whole cube for the blue maximum.
