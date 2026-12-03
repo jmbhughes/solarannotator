@@ -107,3 +107,23 @@ def test_retrieve_uses_local_gong_image(tmp_path, monkeypatch):
                         staticmethod(lambda date, image: pytest.fail("should not download GONG")))
     ImageSet.retrieve(datetime(2023, 6, 1, 12), satellite="GOES16", local_dir=str(tmp_path))
     assert used == [(4, 4)]
+
+
+def test_date_mismatch_is_an_error_not_a_silent_substitute(tmp_path):
+    write_day(tmp_path, "16", datetime(2023, 6, 1, 12, 0))
+    with pytest.raises(RuntimeError, match="within 1 hour of 2023-06-03 12:00.*closest file is from 2023-06-01 12:00"):
+        find_suvi_composites(str(tmp_path), Satellite.GOES16, datetime(2023, 6, 3, 12, 0))
+
+
+def test_file_inside_tolerance_is_used(tmp_path):
+    write_day(tmp_path, "16", datetime(2023, 6, 1, 12, 50))
+    found = find_suvi_composites(str(tmp_path), Satellite.GOES16, datetime(2023, 6, 1, 12, 0))
+    assert set(found) == set(SUVI_CHANNELS)
+
+
+def test_retrieve_with_date_mismatch_does_not_download(tmp_path, monkeypatch):
+    write_day(tmp_path, "19", datetime(2025, 6, 1, 12, 0))
+    monkeypatch.setattr(ImageSet, "_load_suvi_composites",
+                        staticmethod(lambda *args: pytest.fail("should not download SUVI data")))
+    with pytest.raises(RuntimeError, match="closest file is from 2025-06-01 12:00"):
+        ImageSet.retrieve(datetime(2025, 7, 1, 12, 0), local_dir=str(tmp_path))

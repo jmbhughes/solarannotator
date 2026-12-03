@@ -115,10 +115,12 @@ def test_new_file_passes_satellite_and_local_dir(window, monkeypatch, fake_image
     popup = window.new_file_popup
     assert popup.satellite_combo.currentData() == "auto"
     assert not popup.local_dir_edit.isEnabled()
+    assert popup.local_hint.isHidden()
 
     popup.satellite_combo.setCurrentIndex(popup.satellite_combo.findData("GOES18"))
     popup.local_option.setChecked(True)
     assert popup.local_dir_edit.isEnabled()
+    assert not popup.local_hint.isHidden()
     popup.local_dir_edit.setText(str(tmp_path))
     popup.onSubmit()
     assert calls == [("GOES18", str(tmp_path))]

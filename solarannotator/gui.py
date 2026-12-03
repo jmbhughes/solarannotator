@@ -28,6 +28,7 @@ if hasattr(QtCore.Qt, 'AA_UseHighDpiPixmaps'):
 
 from .config import Config
 from .io import ThematicMap, ImageSet
+from .local_io import SUVI_TOLERANCE, describe_interval
 
 
 class AnnotationWidget(QtWidgets.QWidget):
@@ -529,6 +530,10 @@ class NewFilePopup(QWidget):
         local_layout.addWidget(self.local_dir_edit)
         local_layout.addWidget(self.browse_button)
         layout.addLayout(local_layout)
+        self.local_hint = QLabel("Local SUVI files must be within {} of the time above, "
+                                 "or an error is shown.".format(describe_interval(SUVI_TOLERANCE)))
+        self.local_hint.setStyleSheet("color: gray")
+        layout.addWidget(self.local_hint)
         self.local_option.toggled.connect(self.update_local_enabled)
         self.browse_button.clicked.connect(self.browse_local_dir)
         self.update_local_enabled(self.local_option.isChecked())
@@ -541,6 +546,7 @@ class NewFilePopup(QWidget):
     def update_local_enabled(self, checked):
         self.local_dir_edit.setEnabled(checked)
         self.browse_button.setEnabled(checked)
+        self.local_hint.setVisible(checked)
 
     def browse_local_dir(self):
         directory = QFileDialog.getExistingDirectory(self, "Select local data directory", self.local_dir_edit.text())
