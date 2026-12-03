@@ -1,5 +1,7 @@
 {
-"classes":{
+  "satellite": "auto",
+
+  "classes":{
     "outer_space":1,
     "bright_region":3,
     "filament":4,

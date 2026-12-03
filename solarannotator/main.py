@@ -2,15 +2,20 @@
 
 from solarannotator.gui import ApplicationWindow
 from PyQt5 import QtWidgets
+from importlib import resources
 import argparse
-import os
 import sys
+
+
+def default_config_path():
+    """Path to the configuration file that ships with the package"""
+    return str(resources.files("solarannotator").joinpath("data", "default.json"))
 
 
 def main():
     parser = argparse.ArgumentParser(description='Annotate solar images with labels')
     parser.add_argument('--config', help='a configuration file to load',
-                        default=os.path.join(sys.prefix, 'solarannotator/default.json'))
+                        default=default_config_path())
     args = parser.parse_args()
 
     # Check whether there is already a running QApplication (e.g., if running

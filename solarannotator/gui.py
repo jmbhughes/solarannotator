@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from matplotlib import path
 from matplotlib.collections import PatchCollection
 from matplotlib.patches import Polygon
-from skimage.morphology import binary_erosion
+from scipy.ndimage import binary_erosion
 import scipy
 import numpy as np
 from matplotlib.widgets import LassoSelector
@@ -33,6 +33,7 @@ from .io import ThematicMap, ImageSet
 class AnnotationWidget(QtWidgets.QWidget):
     def __init__(self, config):
         super().__init__()
+        self.config = config
         self.composites = ImageSet.create_empty()
         self.current_theme_index = 0
 
@@ -162,10 +163,10 @@ class AnnotationWidget(QtWidgets.QWidget):
 
         # draw the continguous  on the selection area
         self.region_patches.append(PatchCollection(
-            [Polygon(np.dstack([path[:, 1], path[:, 0]])[0], False,
+            [Polygon(np.dstack([path[:, 1], path[:, 0]])[0], closed=False,
                      fill=False, facecolor=None,
                      edgecolor="black", alpha=1, lw=2.5)] +
-            [Polygon(np.dstack([clip[:, 1], clip[:, 0]])[0], False,
+            [Polygon(np.dstack([clip[:, 1], clip[:, 0]])[0], closed=False,
                      fill=False, facecolor=None,
                      edgecolor="black", alpha=1, lw=2.0) for clip in clips],
             match_original=True))
@@ -217,19 +218,21 @@ class AnnotationWidget(QtWidgets.QWidget):
                                                        'Downloading',
                                                        "Downloads may take a few moments. Click 'ok' to proceed.",
                                                        QMessageBox.Ok)
-            self.composites = ImageSet.retrieve(thmap.date_obs)
-        except RuntimeError:
-            self.data_does_not_exist_popup()
+            self.composites = ImageSet.retrieve(thmap.date_obs, self.config.satellite)
+        except (RuntimeError, OSError) as e:  # OSError covers network failures such as URLError
+            self.data_does_not_exist_popup(str(e))
+            return False
         else:
             self.thmap = thmap
             if template:
                 self.thmap = create_thmap_template(self.composites)
             self.thmap.copy_195_metadata(self.composites)
-            self.history = [thmap.data.copy()]
+            self.history = [self.thmap.data.copy()]
             self.thmap_data = self.thmap.data
             self.thmap_axesimage.set_data(self.thmap_data)
             self.preview_axesimage.set_data(self.composites['94'].data)
             self.fig.canvas.draw_idle()
+            return True
 
     def updateSingleColorImage(self, channel, lower_percentile, upper_percentile, scale):
         self.preview_data = self.composites[channel].data.copy()
@@ -238,9 +241,11 @@ class AnnotationWidget(QtWidgets.QWidget):
         upper = np.nanpercentile(self.preview_data, upper_percentile)
         self.preview_data[self.preview_data < lower] = lower
         self.preview_data[self.preview_data > upper] = upper
-        self.preview_data = (self.preview_data - np.nanmin(self.preview_data)) \
-                            / (np.nanmax(self.preview_data) - np.nanmin(self.preview_data))
-        # self.preview_data /= np.nanmax(self.preview_data)
+        value_range = np.nanmax(self.preview_data) - np.nanmin(self.preview_data)
+        if value_range > 0:
+            self.preview_data = (self.preview_data - np.nanmin(self.preview_data)) / value_range
+        else:
+            self.preview_data = np.zeros_like(self.preview_data)
         self.preview_axesimage.set_data(self.preview_data)
         self.fig.canvas.draw_idle()
 
@@ -251,36 +256,31 @@ class AnnotationWidget(QtWidgets.QWidget):
         self.preview_data = np.stack([self.composites[red_channel].data.copy(),
                                      self.composites[green_channel].data.copy(),
                                      self.composites[blue_channel].data.copy()], axis=2)
-        self.preview_data[:, :, 0] = np.power(self.preview_data[:, :, 0], red_scale)
-        self.preview_data[:, :, 1] = np.power(self.preview_data[:, :, 1], green_scale)
-        self.preview_data[:, :, 2] = np.power(self.preview_data[:, :, 2], blue_scale)
-
-        red_lower = np.nanpercentile(self.preview_data[:, :, 0], red_min)
-        green_lower = np.nanpercentile(self.preview_data[:, :, 1], green_min)
-        blue_lower = np.nanpercentile(self.preview_data[:, :, 2], blue_min)
-
-        red_upper = np.nanpercentile(self.preview_data[:, :, 0], red_max)
-        green_upper = np.nanpercentile(self.preview_data[:, :, 1], green_max)
-        blue_upper = np.nanpercentile(self.preview_data[:, :, ], blue_max)
-
-        self.preview_data[self.preview_data[:, :, 0] < red_lower] = red_lower
-        self.preview_data[self.preview_data[:, :, 0] > red_upper] = red_upper
-        self.preview_data[self.preview_data[:, :, 1] < green_lower] = green_lower
-        self.preview_data[self.preview_data[:, :, 1] > green_upper] = green_upper
-        self.preview_data[self.preview_data[:, :, 2] < blue_lower] = blue_lower
-        self.preview_data[self.preview_data[:, :, 2] > blue_upper] = blue_upper
-        
-        for index in [0, 1, 2]:
-            # self.preview_data[:, :, index] /= np.nanmax(self.preview_data[:, :, index])
-            self.preview_data[:, :, index] = (self.preview_data[:, :, index] - np.nanmin(self.preview_data[:, :, index])) \
-                                / (np.nanmax(self.preview_data[:, :, index]) - np.nanmin(self.preview_data[:, :, index]))
+        settings = [(red_min, red_max, red_scale),
+                    (green_min, green_max, green_scale),
+                    (blue_min, blue_max, blue_scale)]
+        for index, (lower_percentile, upper_percentile, scale) in enumerate(settings):
+            channel = self.preview_data[:, :, index]
+            channel = np.power(np.abs(channel), scale) * np.sign(channel)
+            lower = np.nanpercentile(channel, lower_percentile)
+            upper = np.nanpercentile(channel, upper_percentile)
+            channel = np.clip(channel, lower, upper)
+            value_range = np.nanmax(channel) - np.nanmin(channel)
+            if value_range > 0:
+                channel = (channel - np.nanmin(channel)) / value_range
+            else:
+                channel = np.zeros_like(channel)
+            self.preview_data[:, :, index] = channel
         self.preview_axesimage.set_data(self.preview_data)
         self.fig.canvas.draw_idle()
 
-    def data_does_not_exist_popup(self):
+    def data_does_not_exist_popup(self, details=""):
+        message = 'Composite data could not be retrieved for that date.'
+        if details:
+            message += '\n\n' + details
         QMessageBox.critical(self,
                              'Error: Could not open',
-                             'Composite data does not exist for that date.',
+                             message,
                              QMessageBox.Close)
 
 
@@ -500,10 +500,13 @@ class NewFilePopup(QWidget):
                                 {'DATE-OBS': str(self.parent.date),
                                  'DATE': str(datetime.today())},
                                 self.parent.config.solar_class_name)
-        self.parent.annotator.loadThematicMap(new_thmap, self.template_option.isChecked())
-        self.parent.controls.onTabChange()  # Us
+        loaded = self.parent.annotator.loadThematicMap(new_thmap, self.template_option.isChecked())
         self.close()
-        self.parent.setWindowTitle("SolarAnnotator: {}".format(new_thmap.date_obs))
+        if loaded:
+            self.parent.controls.onTabChange()  # Use the tab change to automatically load the right image
+            self.parent.initialized = True
+            self.parent.output_fn = None
+            self.parent.setWindowTitle("SolarAnnotator: {}".format(new_thmap.date_obs))
 
 
 class ApplicationWindow(QtWidgets.QMainWindow):
@@ -656,8 +659,6 @@ class ApplicationWindow(QtWidgets.QMainWindow):
         self.new_file_popup.setGeometry(100, 200, 100, 100)
         self.new_file_popup.show()
         self.annotator.clearBoundaries()
-        self.initialized = True
-        self.output_fn = None
 
     def file_open(self):
         dlg = QFileDialog()
@@ -665,12 +666,12 @@ class ApplicationWindow(QtWidgets.QMainWindow):
         if fname != ('', ''):
             thmap = ThematicMap.load(fname[0])
             if thmap.complies_with_mapping(self.config.solar_class_name):
-                self.annotator.loadThematicMap(thmap)
-                self.controls.onTabChange()  # Use the tab change to automatically load the right image
-                self.annotator.clearBoundaries()
-                self.initialized = True
-                self.setWindowTitle("SolarAnnotator: {}".format(thmap.date_obs))
-                self.output_fn = None
+                if self.annotator.loadThematicMap(thmap, template=False):
+                    self.controls.onTabChange()  # Use the tab change to automatically load the right image
+                    self.annotator.clearBoundaries()
+                    self.initialized = True
+                    self.setWindowTitle("SolarAnnotator: {}".format(thmap.date_obs))
+                    self.output_fn = None
             else:
                 QMessageBox.critical(self,
                                     'Error: Could not open',

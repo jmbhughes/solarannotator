@@ -4,14 +4,36 @@ from goessolarretriever import Product, Satellite, Retriever
 from collections import namedtuple
 import tempfile
 import os
+import warnings
 from dateutil.parser import parse as parse_date_str
 from sunpy.net import Fido, attrs as a
 import astropy.units as u
-from datetime import timedelta
+from datetime import datetime, timedelta
 import sunpy.map
 from sunpy.coordinates import Helioprojective
 
 Image = namedtuple('Image', 'data header')
+
+# GOES-19 replaced GOES-16 as the operational GOES-East satellite on 2025-04-07.
+GOES_EAST_SWITCH_DATE = datetime(2025, 4, 7)
+
+
+def satellite_candidates(date, satellite="auto"):
+    """
+    Determine which GOES satellites to try, in order, for SUVI composites at a given date
+    :param date: datetime of the observation
+    :param satellite: "auto" to choose based on the date, or a name like "GOES16", "GOES18", "GOES19"
+    :return: list of Satellite enums to try in order
+    """
+    if satellite is not None and str(satellite).lower() != "auto":
+        try:
+            return [Satellite[str(satellite).upper().replace("-", "")]]
+        except KeyError:
+            raise ValueError("Unknown satellite {}. Options are 'auto' or one of {}".format(
+                satellite, [s.name for s in Satellite]))
+    if date.replace(tzinfo=None) >= GOES_EAST_SWITCH_DATE:
+        return [Satellite.GOES19, Satellite.GOES18, Satellite.GOES16]
+    return [Satellite.GOES16, Satellite.GOES18, Satellite.GOES19]
 
 
 class ImageSet:
@@ -20,9 +42,28 @@ class ImageSet:
         self.images = mapping
 
     @staticmethod
-    def retrieve(date):
-        full_set = ImageSet._load_suvi_composites(date)
-        full_set['gong'] = ImageSet._load_gong_image(date, full_set['195'])
+    def retrieve(date, satellite="auto"):
+        """
+        Download SUVI composites and a GONG H-alpha image nearest to the date
+        :param date: datetime to retrieve
+        :param satellite: "auto" or a specific GOES satellite name, e.g. "GOES19"
+        :return: ImageSet
+        """
+        errors = []
+        for candidate in satellite_candidates(date, satellite):
+            try:
+                full_set = ImageSet._load_suvi_composites(date, candidate)
+                break
+            except RuntimeError as e:
+                errors.append("{}: {}".format(candidate.name, e))
+        else:
+            raise RuntimeError("SUVI composites not found. " + " ".join(errors))
+
+        try:
+            full_set['gong'] = ImageSet._load_gong_image(date, full_set['195'])
+        except Exception as e:  # GONG is supplementary, so fall back to a blank image instead of failing
+            warnings.warn("Could not load GONG image, using a blank image instead: {}".format(e))
+            full_set['gong'] = Image(np.zeros_like(full_set['195'].data), {})
         return ImageSet(full_set)
 
     @staticmethod
@@ -30,6 +71,8 @@ class ImageSet:
         # Find an image and download it
         results = Fido.search(a.Time(date - timedelta(hours=1), date + timedelta(hours=1)),
                               a.Wavelength(6563 * u.Angstrom), a.Source("GONG"))
+        if len(results) == 0 or len(results[0]) == 0:
+            raise RuntimeError("No GONG H-alpha image found near {}".format(date))
         selection = results[0][len(results[0]) // 2]  # only download the middle image
         downloads = Fido.fetch(selection)
         with fits.open(downloads[0]) as hdul:
@@ -56,8 +99,7 @@ class ImageSet:
         return Image(out.data, dict(out.meta))
 
     @staticmethod
-    def _load_suvi_composites(date):
-        satellite = Satellite.GOES16
+    def _load_suvi_composites(date, satellite=Satellite.GOES16):
         products = {"94": Product.suvi_l2_ci094,
                     "131": Product.suvi_l2_ci131,
                     "171": Product.suvi_l2_ci171,
@@ -132,7 +174,7 @@ class ImageSet:
                 # Find "drop off" where mask causes average image brightness to drop
                 diff_avgs = np.asarray(img_avgs[0:accuracy - 1]) - np.asarray(img_avgs[1:accuracy])
                 # Return the radius that best represents the edge of the sun
-                solar_radius = rad_iterate[np.where(np.amax(diff_avgs))[0] + 1]
+                solar_radius = rad_iterate[np.argmax(diff_avgs) + 1]
         except KeyError:
             raise RuntimeError("Header does not include the solar diameter or radius")
         else:
