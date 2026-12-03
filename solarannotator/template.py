@@ -1,5 +1,5 @@
 from solarannotator.io import ImageSet, ThematicMap
-from datetime import datetime, timedelta
+from datetime import datetime
 import numpy as np
 
 
