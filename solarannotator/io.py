@@ -1,16 +1,14 @@
 from astropy.io import fits
 import numpy as np
-from goessolarretriever import Product, Satellite, Retriever
 from collections import namedtuple
 import tempfile
 import os
 import warnings
 from dateutil.parser import parse as parse_date_str
-from sunpy.net import Fido, attrs as a
-import astropy.units as u
 from datetime import datetime, timedelta
-import sunpy.map
-from sunpy.coordinates import Helioprojective
+
+# sunpy, goessolarretriever, and their dependencies take several seconds to import, so they are imported
+# inside the functions that download data instead of here. That keeps the GUI quick to launch.
 
 Image = namedtuple('Image', 'data header')
 
@@ -25,6 +23,8 @@ def satellite_candidates(date, satellite="auto"):
     :param satellite: "auto" to choose based on the date, or a name like "GOES16", "GOES18", "GOES19"
     :return: list of Satellite enums to try in order
     """
+    from goessolarretriever import Satellite
+
     if satellite is not None and str(satellite).lower() != "auto":
         try:
             return [Satellite[str(satellite).upper().replace("-", "")]]
@@ -68,6 +68,11 @@ class ImageSet:
 
     @staticmethod
     def _load_gong_image(date, suvi_195_image):
+        import astropy.units as u
+        import sunpy.map
+        from sunpy.coordinates import Helioprojective
+        from sunpy.net import Fido, attrs as a
+
         # Find an image and download it
         results = Fido.search(a.Time(date - timedelta(hours=1), date + timedelta(hours=1)),
                               a.Wavelength(6563 * u.Angstrom), a.Source("GONG"))
@@ -99,7 +104,11 @@ class ImageSet:
         return Image(out.data, dict(out.meta))
 
     @staticmethod
-    def _load_suvi_composites(date, satellite=Satellite.GOES16):
+    def _load_suvi_composites(date, satellite=None):
+        from goessolarretriever import Product, Retriever, Satellite
+
+        if satellite is None:
+            satellite = Satellite.GOES16
         products = {"94": Product.suvi_l2_ci094,
                     "131": Product.suvi_l2_ci131,
                     "171": Product.suvi_l2_ci171,
