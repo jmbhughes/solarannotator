@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the package and is found with `importlib.resources`.
 * Requires `sunpy[map,net]`, since plain `sunpy` no longer installs what `sunpy.map` needs. Dropped unused direct
   dependencies (`lxml`, `zeep`, `drms`, `scikit-image`).
-* CI tests Python 3.10 through 3.13 with current GitHub Actions versions.
+* CI tests Python 3.10 through 3.15 with current GitHub Actions versions.
 * A missing GONG image no longer stops a date from loading. A blank GONG channel is used and a warning is issued.
 ### Fixed
 * Crash in solar radius detection with NumPy 2, which broke "New" with a template and File > Open. The edge
