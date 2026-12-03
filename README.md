@@ -40,6 +40,19 @@ You interact by drawing on the preview image to create new regions in the themat
 relabel those patches by left-clicking in the thematic map with a new theme selected. Finally, you can see
 boundaries of regions from the thematic map back in the preview image by right clicking the thematic map. 
 
+### Configuration
+A custom configuration file can be passed with `SolarAnnotator --config my_config.json`. Start from the
+[default configuration](solarannotator/data/default.json). Its `satellite` option picks which GOES satellite SUVI
+data is downloaded from: `"auto"` (the default) uses whichever satellite was GOES-East on the requested date, or
+you can set `"GOES16"`, `"GOES18"`, or `"GOES19"`.
+
+## Development
+Install with the test dependencies and run the tests. The GUI tests run offscreen, so no display is needed.
+```
+pip install -e ".[test]"
+QT_QPA_PLATFORM=offscreen pytest
+```
+
 ## Future
 This tool is still under development. There are many features coming. 
 - [x] Ability to scale a single color image

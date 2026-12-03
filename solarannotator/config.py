@@ -22,6 +22,8 @@ class Config:
                             for i in range(max(list(self.solar_class_name.keys()))+1)]
         self.solar_cmap = matplotlib.colors.ListedColormap(self.color_table)
         self.max_index = max(list(self.solar_class_name.keys()))
+        # which GOES satellite to download SUVI data from: "auto" picks GOES-East for the requested date
+        self.satellite = config.get('satellite', 'auto')
 
     def is_valid(self):
         """

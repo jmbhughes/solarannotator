@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), 
 
+## [Unreleased]
+### Added
+* Satellite selection for SUVI downloads. A new `satellite` config option defaults to `"auto"`, which uses GOES-16 before
+  2025-04-07 and GOES-19 afterward, and falls back to the other GOES satellites if data is missing.
+* Tests for solar radius detection, thematic map I/O, satellite selection, and GUI smoke tests that run offscreen.
+### Changed
+* Packaging moved from `setup.py`/`requirements.txt` to `pyproject.toml`. The default configuration now ships inside
+  the package and is found with `importlib.resources`.
+* Requires `sunpy[map,net]`, since plain `sunpy` no longer installs what `sunpy.map` needs. Dropped unused direct
+  dependencies (`lxml`, `zeep`, `drms`, `scikit-image`).
+* CI tests Python 3.10 through 3.15 with current GitHub Actions versions.
+* Faster launch: sunpy and goes-solar-retriever are now imported only when data is downloaded.
+* A missing GONG image no longer stops a date from loading. A blank GONG channel is used and a warning is issued.
+### Fixed
+* Crash in solar radius detection with NumPy 2, which broke "New" with a template and File > Open. The edge
+  detection now uses the radius with the largest drop instead of always the second radius.
+* Crash when right-clicking the thematic map to draw a boundary with newer Matplotlib.
+* GONG images failed to load with sunpy 7 and later, which removed `Helioprojective.assume_spherical_screen`.
+  Now uses `SphericalScreen`, falling back to the old API on sunpy older than 6.0.
+* File > Open replaced the saved annotations with a blank template.
+* Network errors while downloading crashed the app instead of showing an error.
+* Three-color preview clipped all channels with each channel's limits and used the whole cube for the blue maximum.
+
 ## [0.3.1]
 ### Fixed
 * Removes interpolation from thematic map display that was causing a weird outline
