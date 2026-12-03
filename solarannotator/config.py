@@ -24,6 +24,8 @@ class Config:
         self.max_index = max(list(self.solar_class_name.keys()))
         # which GOES satellite to download SUVI data from: "auto" picks GOES-East for the requested date
         self.satellite = config.get('satellite', 'auto')
+        # directory to read SUVI data from instead of downloading it, or None to download
+        self.local_data_dir = config.get('local_data_dir') or None
 
     def is_valid(self):
         """

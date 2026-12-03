@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), 
 
 ## [Unreleased]
+### Added
+* Loading SUVI composites (and optionally GONG H-alpha) from a local directory instead of downloading them, from the
+  "Use local data" option in File > New or the `local_data_dir` config option. Files must be within an hour of the requested time; otherwise an error names the
+  closest available time. Based on work by Vicente Salinas in #17.
+* A satellite picker in File > New (Auto, GOES-16, 17, 18, or 19), also from #17.
 
 ## [1.1.0] - 2026-12-03
 ### Added

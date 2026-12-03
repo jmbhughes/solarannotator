@@ -44,7 +44,15 @@ boundaries of regions from the thematic map back in the preview image by right c
 A custom configuration file can be passed with `SolarAnnotator --config my_config.json`. Start from the
 [default configuration](solarannotator/data/default.json). Its `satellite` option picks which GOES satellite SUVI
 data is downloaded from: `"auto"` (the default) uses whichever satellite was GOES-East on the requested date, or
-you can set `"GOES16"`, `"GOES18"`, or `"GOES19"`.
+you can set `"GOES16"`, `"GOES18"`, or `"GOES19"`. The File > New dialog can also change the satellite for a session.
+
+### Using local data
+If you already have SUVI composites on disk, check "Use local data" in the File > New dialog and pick the
+directory. Files can follow NOAA's archive layout (`goes16/l2/data/suvi-l2-ci195/2023/06/01/...`) or sit anywhere
+below the directory; the file nearest the requested time is used for each channel. A GONG H-alpha image
+(`20230601120034Lh.fits.fz`) within an hour of that time in the same directory is used too. Without one, GONG is
+downloaded, and if that fails a blank GONG channel is used. To use a directory by default, set `local_data_dir` in
+your configuration file.
 
 ## Development
 Install with the test dependencies and run the tests. The GUI tests run offscreen, so no display is needed.
