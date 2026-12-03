@@ -7,10 +7,25 @@ import warnings
 from dateutil.parser import parse as parse_date_str
 from datetime import datetime, timedelta
 
+from .local_io import find_gong_image, find_suvi_composites
+
 # sunpy, goessolarretriever, and their dependencies take several seconds to import, so they are imported
 # inside the functions that download data instead of here. That keeps the GUI quick to launch.
 
 Image = namedtuple('Image', 'data header')
+
+
+def _read_image_hdu(path):
+    """
+    Read the first HDU that holds image data, which is extension 1 for compressed files and 0 otherwise
+    :param path: FITS file path
+    :return: data and header
+    """
+    with fits.open(path) as hdul:
+        for hdu in hdul:
+            if hdu.data is not None:
+                return hdu.data.copy(), hdu.header.copy()
+    raise RuntimeError("{} has no image data".format(path))
 
 
 def _spherical_screen(center):
@@ -56,17 +71,22 @@ class ImageSet:
         self.images = mapping
 
     @staticmethod
-    def retrieve(date, satellite="auto"):
+    def retrieve(date, satellite="auto", local_dir=None):
         """
-        Download SUVI composites and a GONG H-alpha image nearest to the date
+        Get SUVI composites and a GONG H-alpha image nearest to the date
         :param date: datetime to retrieve
         :param satellite: "auto" or a specific GOES satellite name, e.g. "GOES19"
+        :param local_dir: if given, read SUVI composites from this directory instead of downloading them. A GONG
+            image in the directory is used when there is one; otherwise GONG is downloaded.
         :return: ImageSet
         """
         errors = []
         for candidate in satellite_candidates(date, satellite):
             try:
-                full_set = ImageSet._load_suvi_composites(date, candidate)
+                if local_dir:
+                    full_set = ImageSet._load_local_suvi_composites(local_dir, date, candidate)
+                else:
+                    full_set = ImageSet._load_suvi_composites(date, candidate)
                 break
             except RuntimeError as e:
                 errors.append("{}: {}".format(candidate.name, e))
@@ -74,11 +94,29 @@ class ImageSet:
             raise RuntimeError("SUVI composites not found. " + " ".join(errors))
 
         try:
-            full_set['gong'] = ImageSet._load_gong_image(date, full_set['195'])
+            gong_path = find_gong_image(local_dir, date) if local_dir else None
+            if gong_path is not None:
+                full_set['gong'] = ImageSet._reproject_gong_image(*_read_image_hdu(gong_path), full_set['195'])
+            else:
+                full_set['gong'] = ImageSet._load_gong_image(date, full_set['195'])
         except Exception as e:  # GONG is supplementary, so fall back to a blank image instead of failing
             warnings.warn("Could not load GONG image, using a blank image instead: {}".format(e))
             full_set['gong'] = Image(np.zeros_like(full_set['195'].data), {})
         return ImageSet(full_set)
+
+    @staticmethod
+    def _load_local_suvi_composites(directory, date, satellite):
+        """
+        Read the SUVI composites nearest to the date from a local directory
+        :param directory: directory to search, see local_io.find_suvi_composites for the layouts it understands
+        :param date: datetime of the observation
+        :param satellite: goessolarretriever Satellite
+        :return: dictionary mapping channel to Image
+        """
+        composites = {}
+        for channel, path in find_suvi_composites(directory, satellite, date).items():
+            composites[channel] = Image(*_read_image_hdu(path))
+        return composites
 
     @staticmethod
     def _load_gong_image(date, suvi_195_image):

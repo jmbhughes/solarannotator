@@ -212,13 +212,26 @@ class AnnotationWidget(QtWidgets.QWidget):
         self.region_patches = []
         self.fig.canvas.draw_idle()
 
-    def loadThematicMap(self, thmap, template=True):
+    def loadThematicMap(self, thmap, template=True, satellite=None, local_dir=None):
+        """
+        Load the images for a thematic map's date and show the map
+        :param thmap: ThematicMap to annotate
+        :param template: whether to replace the map with a template made from the images
+        :param satellite: "auto" or a GOES satellite name, defaults to the configuration's choice
+        :param local_dir: read SUVI data from this directory instead of downloading it
+        :return: True if the images loaded
+        """
+        if satellite is None:
+            satellite = self.config.satellite
         try:
-            download_message = QMessageBox.information(self,
-                                                       'Downloading',
-                                                       "Downloads may take a few moments. Click 'ok' to proceed.",
-                                                       QMessageBox.Ok)
-            self.composites = ImageSet.retrieve(thmap.date_obs, self.config.satellite)
+            if local_dir:
+                QMessageBox.information(self, 'Loading', "Loading data from {}.".format(local_dir), QMessageBox.Ok)
+            else:
+                QMessageBox.information(self,
+                                        'Downloading',
+                                        "Downloads may take a few moments. Click 'ok' to proceed.",
+                                        QMessageBox.Ok)
+            self.composites = ImageSet.retrieve(thmap.date_obs, satellite, local_dir=local_dir)
         except (RuntimeError, OSError) as e:  # OSError covers network failures such as URLError
             self.data_does_not_exist_popup(str(e))
             return False
@@ -474,33 +487,79 @@ class ControlWidget(QtWidgets.QWidget):
 
 
 class NewFilePopup(QWidget):
+    SATELLITES = [("Auto", "auto"), ("GOES-16", "GOES16"), ("GOES-17", "GOES17"),
+                  ("GOES-18", "GOES18"), ("GOES-19", "GOES19")]
+
     def __init__(self, parent):
         super().__init__()
         self.parent = parent
         self.initUI()
 
     def initUI(self):
-        layout = QtWidgets.QHBoxLayout()
+        layout = QtWidgets.QVBoxLayout()
+        time_layout = QtWidgets.QHBoxLayout()
         instructions = QLabel("Please select a time for the new file.", self)
         self.dateEdit = QtWidgets.QDateTimeEdit(QDateTime.currentDateTime())
         self.template_option = QCheckBox("Use template")
         self.template_option.setChecked(True)
+        time_layout.addWidget(instructions)
+        time_layout.addWidget(self.dateEdit)
+        time_layout.addWidget(self.template_option)
+        layout.addLayout(time_layout)
+
+        satellite_layout = QtWidgets.QHBoxLayout()
+        satellite_layout.addWidget(QLabel("Satellite:"))
+        self.satellite_combo = QComboBox()
+        for label, value in self.SATELLITES:
+            self.satellite_combo.addItem(label, value)
+        index = self.satellite_combo.findData(str(self.parent.satellite).upper().replace("-", ""))
+        self.satellite_combo.setCurrentIndex(max(index, 0))
+        satellite_layout.addWidget(self.satellite_combo)
+        satellite_layout.addStretch()
+        layout.addLayout(satellite_layout)
+
+        local_layout = QtWidgets.QHBoxLayout()
+        self.local_option = QCheckBox("Use local data")
+        self.local_dir_edit = QLineEdit(self.parent.local_dir or "")
+        self.local_dir_edit.setPlaceholderText("Directory containing SUVI composites")
+        self.local_dir_edit.setMinimumWidth(400)
+        self.browse_button = QPushButton("Browse...")
+        self.local_option.setChecked(bool(self.parent.local_dir))
+        local_layout.addWidget(self.local_option)
+        local_layout.addWidget(self.local_dir_edit)
+        local_layout.addWidget(self.browse_button)
+        layout.addLayout(local_layout)
+        self.local_option.toggled.connect(self.update_local_enabled)
+        self.browse_button.clicked.connect(self.browse_local_dir)
+        self.update_local_enabled(self.local_option.isChecked())
+
         submit_button = QPushButton("Submit")
-        layout.addWidget(instructions)
-        layout.addWidget(self.dateEdit)
-        layout.addWidget(self.template_option)
         layout.addWidget(submit_button)
         self.setLayout(layout)
         submit_button.clicked.connect(self.onSubmit)
 
+    def update_local_enabled(self, checked):
+        self.local_dir_edit.setEnabled(checked)
+        self.browse_button.setEnabled(checked)
+
+    def browse_local_dir(self):
+        directory = QFileDialog.getExistingDirectory(self, "Select local data directory", self.local_dir_edit.text())
+        if directory:
+            self.local_dir_edit.setText(directory)
+
     def onSubmit(self):
         # set the date in the application and close
         self.parent.date = self.dateEdit.dateTime().toPyDateTime()
+        self.parent.satellite = self.satellite_combo.currentData()
+        local_dir = self.local_dir_edit.text().strip()
+        self.parent.local_dir = local_dir if self.local_option.isChecked() and local_dir else None
         new_thmap = ThematicMap(np.zeros((1280, 1280)),
                                 {'DATE-OBS': str(self.parent.date),
                                  'DATE': str(datetime.today())},
                                 self.parent.config.solar_class_name)
-        loaded = self.parent.annotator.loadThematicMap(new_thmap, self.template_option.isChecked())
+        loaded = self.parent.annotator.loadThematicMap(new_thmap, self.template_option.isChecked(),
+                                                       satellite=self.parent.satellite,
+                                                       local_dir=self.parent.local_dir)
         self.close()
         if loaded:
             self.parent.controls.onTabChange()  # Use the tab change to automatically load the right image
@@ -513,6 +572,9 @@ class ApplicationWindow(QtWidgets.QMainWindow):
     def __init__(self, config_path):
         super().__init__()
         self.config = Config(config_path)
+        # data source for new and opened maps, set from the configuration and changed in the File > New dialog
+        self.satellite = self.config.satellite
+        self.local_dir = self.config.local_data_dir
         self.output_fn = None
         self.initialized = False
         self.initUI()
@@ -666,7 +728,8 @@ class ApplicationWindow(QtWidgets.QMainWindow):
         if fname != ('', ''):
             thmap = ThematicMap.load(fname[0])
             if thmap.complies_with_mapping(self.config.solar_class_name):
-                if self.annotator.loadThematicMap(thmap, template=False):
+                if self.annotator.loadThematicMap(thmap, template=False, satellite=self.satellite,
+                                                  local_dir=self.local_dir):
                     self.controls.onTabChange()  # Use the tab change to automatically load the right image
                     self.annotator.clearBoundaries()
                     self.initialized = True

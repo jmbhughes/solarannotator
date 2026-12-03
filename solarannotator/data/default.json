@@ -1,5 +1,6 @@
 {
   "satellite": "auto",
+  "local_data_dir": null,
 
   "classes":{
     "outer_space":1,

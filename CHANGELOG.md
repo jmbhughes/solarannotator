@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Added
 * Satellite selection for SUVI downloads. A new `satellite` config option defaults to `"auto"`, which uses GOES-16 before
   2025-04-07 and GOES-19 afterward, and falls back to the other GOES satellites if data is missing.
+* Loading SUVI composites (and optionally GONG H-alpha) from a local directory instead of downloading them, from the
+  "Use local data" option in File > New or the `local_data_dir` config option. Based on work by Vicente Salinas in #17.
+* A satellite picker in File > New (Auto, GOES-16, 17, 18, or 19), also from #17.
 * Tests for solar radius detection, thematic map I/O, satellite selection, and GUI smoke tests that run offscreen.
 ### Changed
 * Packaging moved from `setup.py`/`requirements.txt` to `pyproject.toml`. The default configuration now ships inside
